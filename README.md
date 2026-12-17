@@ -303,24 +303,7 @@ L'endpoint retourne la réponse de l'assistant en **texte brut** (`text/plain`).
 
 
 
-**Liste Comptes Bancaires Via Groq**
 
-![Liste Comptes Bancaires Via Groq](images/listeComptesBancairesViaGroq.png)
-
-
-**Liste Clients Bancaires Via Groq**
-
-![Liste Clients Bancaires Via Groq](images/listeDesClientsViaGroq.png)
-
-
-**Liste Comptes Bancaires Via Telegram**
-
-![Liste Comptes Bancaires Via Telegram](images/listeComptesBancairesViaTelegram.png)
-
-
-**Liste Clients Bancaires Via Telegram**
-
-![Liste Clients Bancaires Via Telegram](images/listeDesClientsViaTelegram.png)
 
 
 > ⚠️ L'identifiant par défaut (`default`) est pratique pour les tests en local. Une application en production doit fournir un identifiant adapté par utilisateur ou par session plutôt que de partager une conversation unique.
@@ -352,6 +335,29 @@ L'utilisation de l'identifiant du canal signifie que les messages d'un même can
 - Le bot doit être invité sur le serveur avec les permissions et les *message intents* requis par l'implémentation.
 
 ---
+
+
+
+## 8.2 Intégration Telegram
+
+**Liste Comptes Bancaires Via Groq**
+
+![Liste Comptes Bancaires Via Groq](images/listeComptesBancairesViaGroq.png)
+
+
+**Liste Clients Bancaires Via Groq**
+
+![Liste Clients Bancaires Via Groq](images/listeDesClientsViaGroq.png)
+
+
+**Liste Comptes Bancaires Via Telegram**
+
+![Liste Comptes Bancaires Via Telegram](images/listeComptesBancairesViaTelegram.png)
+
+
+**Liste Clients Bancaires Via Telegram**
+
+![Liste Clients Bancaires Via Telegram](images/listeDesClientsViaTelegram.png)
 
 ## 9. Configuration
 
