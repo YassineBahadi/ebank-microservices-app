@@ -2,7 +2,7 @@ package com.yassine.creditservice.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
-import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -18,6 +18,7 @@ import java.util.Map;
  * @author pc
  **/
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean

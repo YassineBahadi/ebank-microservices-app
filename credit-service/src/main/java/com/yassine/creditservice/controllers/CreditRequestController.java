@@ -4,6 +4,9 @@ import com.yassine.creditservice.entities.CreditRequest;
 import com.yassine.creditservice.entities.CreditRequestStatus;
 import com.yassine.creditservice.services.CreditRequestService;
 import lombok.AllArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,28 +24,32 @@ public class CreditRequestController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public CreditRequest submitRequest(@RequestBody CreditRequest request) {
-        try {
-            return creditRequestService.submitRequest(request);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, e.getMessage());
-        }
+    @PreAuthorize("hasRole('CLIENT')")
+    public CreditRequest submitRequest(
+            @RequestBody CreditRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        return creditRequestService.submitRequest(
+                request, jwt.getTokenValue());
     }
 
     @GetMapping
+    @PreAuthorize("hasRole('ADVISOR')")
     public List<CreditRequest> getAllRequests() {
         return creditRequestService.getAllRequests();
     }
 
-    @GetMapping("/customer/{customerId}")
-    public List<CreditRequest> getRequestsByCustomer(
-            @PathVariable Long customerId) {
-        return creditRequestService.getRequestsByCustomer(customerId);
+    @GetMapping("/me")
+    @PreAuthorize("hasRole('CLIENT')")
+    public List<CreditRequest> getMyRequests(
+            @AuthenticationPrincipal Jwt jwt) {
+
+        return creditRequestService.getRequestsForCurrentCustomer(
+                jwt.getTokenValue());
     }
 
-
     @PutMapping("/{reference}/decision")
+    @PreAuthorize("hasRole('ADVISOR')")
     public CreditRequest processDecision(
             @PathVariable String reference,
             @RequestParam CreditRequestStatus decision,

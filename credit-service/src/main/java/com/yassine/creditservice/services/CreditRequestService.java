@@ -1,9 +1,12 @@
 package com.yassine.creditservice.services;
 
+import com.yassine.creditservice.clients.CustomerClient;
+import com.yassine.creditservice.dto.CustomerDTO;
 import com.yassine.creditservice.entities.CreditRequest;
 import com.yassine.creditservice.entities.CreditRequestStatus;
 import com.yassine.creditservice.repositories.CreditRequestRepository;
 import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,25 +18,25 @@ import java.util.UUID;
  * @author pc
  **/
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class CreditRequestService {
 
     private final CreditRequestRepository creditRequestRepository;
+    private final CustomerClient customerClient;
 
     @Transactional
-    public CreditRequest submitRequest(CreditRequest request) {
+    public CreditRequest submitRequest(CreditRequest request, String token) {
 
-        if (request.getCustomerId() == null ||
-                request.getAmount() == null ||
-                request.getAmount() <= 0 ||
-                request.getDuration() == null ||
-                request.getDuration() <= 0) {
+        CustomerDTO customer = customerClient.getCurrentCustomer(token);
+
+        if (request.getAmount() == null || request.getAmount() <= 0
+                || request.getDuration() == null || request.getDuration() <= 0) {
             throw new IllegalArgumentException(
-                    "Les informations de la demande sont invalides."
-            );
+                    "Les informations de la demande sont invalides.");
         }
 
         request.setId(null);
+        request.setCustomerId(customer.getId());
         request.setReference(UUID.randomUUID().toString());
         request.setStatus(CreditRequestStatus.PENDING);
         request.setSubmissionDate(LocalDateTime.now());
@@ -47,13 +50,17 @@ public class CreditRequestService {
         return creditRequestRepository.findAll();
     }
 
+    public List<CreditRequest> getRequestsForCurrentCustomer(String token) {
+        CustomerDTO customer = customerClient.getCurrentCustomer(token);
+        return getRequestsByCustomer(customer.getId());
+    }
+
     public List<CreditRequest> getRequestsByCustomer(Long customerId) {
         return creditRequestRepository.findAll()
                 .stream()
                 .filter(request -> request.getCustomerId().equals(customerId))
                 .toList();
     }
-
 
     @Transactional
     public CreditRequest processDecision(
@@ -72,8 +79,7 @@ public class CreditRequestService {
 
         if (decision != CreditRequestStatus.ACCEPTED
                 && decision != CreditRequestStatus.REJECTED) {
-            throw new IllegalArgumentException(
-                    "Décision invalide.");
+            throw new IllegalArgumentException("Décision invalide.");
         }
 
         if (decision == CreditRequestStatus.REJECTED
