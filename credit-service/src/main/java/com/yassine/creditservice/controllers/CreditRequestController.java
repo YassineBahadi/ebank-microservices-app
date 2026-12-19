@@ -55,7 +55,15 @@ public class CreditRequestController {
             @RequestParam CreditRequestStatus decision,
             @RequestParam(required = false) String reason) {
 
-        return creditRequestService.processDecision(
-                reference, decision, reason);
+        try {
+            return creditRequestService.processDecision(
+                    reference, decision, reason);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, e.getMessage());
+        } catch (IllegalStateException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, e.getMessage());
+        }
     }
 }
