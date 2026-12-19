@@ -32,4 +32,10 @@ public class CustomerService {
     public Customer saveCustomer(@McpToolParam(description = "The Customer to save (name,email)") Customer customer){
         return customerRepository.save(customer);
     }
+
+    public Customer findCustomerByEmail(String email) {
+        return customerRepository.findByEmailIgnoreCase(email)
+                .orElseThrow(() ->
+                        new RuntimeException("Customer with email: " + email + " not found"));
+    }
 }
