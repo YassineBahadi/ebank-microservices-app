@@ -5,7 +5,8 @@ import com.yassine.creditservice.entities.CreditRequestStatus;
 import com.yassine.creditservice.services.CreditRequestService;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
-
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 
 /**
@@ -19,8 +20,14 @@ public class CreditRequestController {
     private final CreditRequestService creditRequestService;
 
     @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
     public CreditRequest submitRequest(@RequestBody CreditRequest request) {
-        return creditRequestService.submitRequest(request);
+        try {
+            return creditRequestService.submitRequest(request);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, e.getMessage());
+        }
     }
 
     @GetMapping
