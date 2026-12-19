@@ -53,4 +53,40 @@ public class CreditRequestService {
                 .filter(request -> request.getCustomerId().equals(customerId))
                 .toList();
     }
+
+
+    @Transactional
+    public CreditRequest processDecision(
+            String reference,
+            CreditRequestStatus decision,
+            String reason) {
+
+        CreditRequest request = creditRequestRepository.findByReference(reference)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Demande de crédit introuvable."));
+
+        if (request.getStatus() != CreditRequestStatus.PENDING) {
+            throw new IllegalStateException(
+                    "Cette demande a déjà été traitée.");
+        }
+
+        if (decision != CreditRequestStatus.ACCEPTED
+                && decision != CreditRequestStatus.REJECTED) {
+            throw new IllegalArgumentException(
+                    "Décision invalide.");
+        }
+
+        if (decision == CreditRequestStatus.REJECTED
+                && (reason == null || reason.isBlank())) {
+            throw new IllegalArgumentException(
+                    "Le motif du rejet est obligatoire.");
+        }
+
+        request.setStatus(decision);
+        request.setDecisionReason(
+                decision == CreditRequestStatus.REJECTED ? reason : null);
+        request.setDecisionDate(LocalDateTime.now());
+
+        return creditRequestRepository.save(request);
+    }
 }

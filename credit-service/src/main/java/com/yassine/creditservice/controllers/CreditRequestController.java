@@ -1,6 +1,7 @@
 package com.yassine.creditservice.controllers;
 
 import com.yassine.creditservice.entities.CreditRequest;
+import com.yassine.creditservice.entities.CreditRequestStatus;
 import com.yassine.creditservice.services.CreditRequestService;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -31,5 +32,16 @@ public class CreditRequestController {
     public List<CreditRequest> getRequestsByCustomer(
             @PathVariable Long customerId) {
         return creditRequestService.getRequestsByCustomer(customerId);
+    }
+
+
+    @PutMapping("/{reference}/decision")
+    public CreditRequest processDecision(
+            @PathVariable String reference,
+            @RequestParam CreditRequestStatus decision,
+            @RequestParam(required = false) String reason) {
+
+        return creditRequestService.processDecision(
+                reference, decision, reason);
     }
 }
