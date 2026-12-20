@@ -45,7 +45,7 @@ flowchart TB
     Customer[Customer Service<br/>:8056]
     EBank[eBank Service<br/>:8057]
     Credit[Credit Service<br/>:8059]
-    Notif[Notification Service]
+    Notif[Notification Service<br/>:8060]
     Bot[eBank Bot<br/>:8058<br/>Spring AI + MCP client]
     LLM[LLM<br/>OpenAI / Groq]
     Kafka[(Apache Kafka<br/>:9092)]
@@ -84,7 +84,6 @@ flowchart TB
     Gateway -. découverte .-> Eureka
 ```
 
-> ⚠️ À compléter : exporter ce schéma en image (`docs/images/architecture.png`) et l'ajouter ici pour le rendu final (le diagramme Mermaid ci-dessus s'affiche directement sur GitHub).
 
 ### 3.2 Les deux parcours de dépôt
 
@@ -105,7 +104,7 @@ flowchart TB
 | eBank Service | 8057 | Gestion des comptes bancaires (+ outils MCP) |
 | eBank Bot | 8058 | Assistant IA, endpoint de chat, Discord, Telegram, client MCP |
 | **Credit Service** | **8059** | **Demandes de crédit, décisions, statistiques, publication Kafka** |
-| **Notification Service** | À compléter | **Consommation des événements de décision, notifications client** |
+| **Notification Service** | **8060** | **Consommation des événements de décision et notifications client** |
 | Eureka Discovery Server | 8761 | Enregistrement et découverte des services |
 | Spring Cloud Gateway | 9999 | Point d'entrée centralisé des API |
 | **Keycloak** | **8080** | **Identité, rôles `CLIENT` / `ADVISOR`, OIDC** |
@@ -194,17 +193,17 @@ Exemple de réponse (`201 Created`) :
 
 ![Récupération via la Gateway](images/test_getCreditRequestsViaGateway.png)
 
-> ⚠️ À compléter : tableau exact des routes du Credit Service (dépôt, mes demandes, liste conseiller, décision, statistiques) selon vos contrôleurs.
+> Les routes exactes du Credit Service doivent être consultées dans ses contrôleurs ou dans sa documentation OpenAPI. Ne pas utiliser les chemins indicatifs ci-dessous sans les comparer au code actuel.
 
 | Méthode | Route | Rôle requis |
 |---|---|---|
 | POST | `/credit-requests` | `CLIENT` |
-| GET | `/credit-requests/mine` *(à adapter)* | `CLIENT` |
+| GET | `/credit-requests/mine` *(chemin à confirmer dans le contrôleur)* | `CLIENT` |
 | GET | `/credit-requests` | `ADVISOR` |
-| PUT/POST | `/credit-requests/{id}/decision` *(à adapter)* | `ADVISOR` |
-| GET | `/credit-requests/stats` *(à adapter)* | `ADVISOR` |
+| PUT/POST | `/credit-requests/{id}/decision` *(chemin et méthode à confirmer)* | `ADVISOR` |
+| GET | `/credit-requests/stats` *(chemin à confirmer dans le contrôleur)* | `ADVISOR` |
 
-### 5.5 Notification Service
+### 5.5 Notification Service (8060)
 
 - Consomme les événements de **décision** (`credit-request-decided`).
 - Enregistre une **notification** consultable par le client dans Angular.
@@ -222,7 +221,7 @@ Connexions MCP :
 ```
 Customer MCP : http://localhost:8056/mcp
 eBank MCP    : http://localhost:8057/mcp
-Credit MCP   : à compléter (http://localhost:8059/mcp)
+Credit MCP   : endpoint MCP du Credit Service (vérifier l'URL configurée dans le bot)
 ```
 
 ---
@@ -311,9 +310,9 @@ spring.kafka.consumer.properties[spring.json.use.type.headers]=false
 spring.kafka.consumer.properties[spring.json.trusted.packages]=com.yassine.notificationservice.events
 ```
 
-`auto-offset-reset=earliest` + `group-id` fixe : après un arrêt du consommateur, les événements publiés entre-temps sont lus au redémarrage.
+Le `group-id` permet à Kafka de conserver les offsets du consommateur. Au redémarrage, le service reprend à partir du dernier offset validé. `auto-offset-reset=earliest` s'applique lorsqu'aucun offset n'a encore été enregistré pour ce groupe.
 
-> ⚠️ À compléter : ajouter la configuration **producteur** du Credit Service (`StringSerializer` pour la clé, sérialiseur JSON pour la valeur) si vous voulez la documenter.
+> Le producteur du Credit Service utilise la référence comme clé Kafka et publie les événements après validation de la transaction en base. Pour les détails de sérialisation, consulter la configuration Kafka du module `credit-service`.
 
 ### 6.4 Preuves
 
@@ -444,28 +443,19 @@ Le gestionnaire ignore les messages de bots, utilise l'ID du canal comme `conver
 
 ### 10.1 eBank Bot
 
-```properties
-spring.application.name=ebank-bot
-server.port=8058
+Le bot écoute sur le port `8058`. Le fournisseur LLM et le modèle sont configurés dans le fichier `application.properties` du module `ebank-bot`. La clé du fournisseur doit être injectée par variable d'environnement (ne jamais la placer directement dans le dépôt).
 
-spring.ai.openai.api-key=${OPENAI_API_KEY}
-spring.ai.openai.chat.model=gpt-4o
-
-spring.cloud.discovery.enabled=true
-spring.cloud.config.enabled=false
-
-spring.ai.mcp.client.streamable-http.connections.customer.url=http://localhost:8056/mcp
-spring.ai.mcp.client.streamable-http.connections.ebank.url=http://localhost:8057/mcp
-# à compléter : connexion MCP du Credit Service
-```
+Les connexions MCP des services clients et comptes sont configurées dans ce même fichier. La connexion utilisée pour le dépôt de crédit doit également correspondre à l'outil MCP réellement déclaré par le bot et au endpoint exposé par le Credit Service.
 
 ### 10.2 Variables d'environnement
 
 ```bash
-OPENAI_API_KEY=<clé-api-openai>        # ou GROQ_API_KEY selon le fournisseur utilisé
-DISCORD_TOKEN=<token-bot-discord>
+GROQ_API_KEY=<clé-api-groq>             # si Groq est le fournisseur configuré
 TELEGRAM_BOT_TOKEN=<token-bot-telegram>
+DISCORD_TOKEN=<token-bot-discord>        # uniquement si Discord est activé
 ```
+
+Adaptez les noms des variables à ceux effectivement référencés dans la configuration du bot. Ne publiez jamais les valeurs réelles.
 
 ### 10.3 Règles de sécurité
 
@@ -479,21 +469,21 @@ TELEGRAM_BOT_TOKEN=<token-bot-telegram>
 
 ### 11.1 Prérequis
 
-JDK 17+ (adapter à votre version), Maven, Node.js + Angular CLI, Docker, clés API (LLM) et tokens (Telegram / Discord).
+JDK 21, Node.js et npm, Angular CLI compatible avec le projet, Docker Desktop, ainsi que les variables d'environnement nécessaires au bot (clé LLM et token Telegram ; token Discord uniquement si cette intégration est utilisée).
 
 ### 11.2 Étapes de lancement
 
 1. **Infrastructure** (Docker) :
-   ```bash
-   docker compose up -d kafka        # Kafka (voir 6.2)
-   docker compose up -d keycloak     # Keycloak :8080 — à compléter selon votre docker-compose
+   ```powershell
+   docker compose up -d kafka keycloak
    ```
+   Cette commande suppose que les services `kafka` et `keycloak` sont bien déclarés dans le `docker-compose.yml` du dépôt. Sinon, démarrez uniquement les services présents dans ce fichier.
 2. **Keycloak** : importer le realm `ebank` (ou le configurer selon la section 7) et créer les utilisateurs de démonstration.
 3. **Eureka** — 8761
 4. **Customer Service** — 8056
 5. **eBank Service** — 8057
 6. **Credit Service** — 8059
-7. **Notification Service**
+7. **Notification Service** — 8060
 8. **Gateway** — 9999
 9. **eBank Bot** — 8058 (avec `TELEGRAM_BOT_TOKEN` et la clé du LLM)
 10. **Angular** :
@@ -501,7 +491,7 @@ JDK 17+ (adapter à votre version), Maven, Node.js + Angular CLI, Docker, clés 
     cd frontend && npm install && ng serve     # http://localhost:4200
     ```
 
-Chaque service : `mvn clean install` puis `mvn spring-boot:run`.
+Pour chaque microservice, ouvrez un terminal dans son dossier puis lancez-le avec le Maven Wrapper du module, par exemple sous Windows : `.\mvnw.cmd spring-boot:run`. Utilisez le JDK 21 configuré dans votre environnement.
 
 ### 11.3 Vérifications
 
@@ -513,14 +503,14 @@ Chaque service : `mvn clean install` puis `mvn spring-boot:run`.
 
 ## 12. Comptes de démonstration
 
-> ⚠️ À compléter avec vos vrais comptes (données fictives uniquement).
+> Remplacez les valeurs ci-dessous par les identifiants de démonstration réellement configurés dans votre realm Keycloak. N'inscrivez dans ce fichier que des comptes fictifs dédiés à la démonstration.
 
 | Utilisateur        | Mot de passe  | Rôle | Remarque                                   |
 |--------------------|---------------|---|--------------------------------------------|
-| `yassine`          | `test1234`    | `CLIENT` | `customerId = 3` ; compte Telegram associé |
-| `imane`            | `test1234`    | `CLIENT` | Sert à prouver l'isolation entre clients   |
-| `advidor`             | `test1234`    | `ADVISOR` | Conseiller                                 |
-| `admin` (Keycloak) | `à compléter` | — | Console `http://localhost:8080`            |
+| `yassine`          | test1234  | `CLIENT` | Compte client utilisé pour les deux canaux |
+| `imane`            | test1234  | `CLIENT` | Sert à vérifier l'isolation entre clients |
+| `advisor`           | test1234  | `ADVISOR` | Compte conseiller de démonstration |
+| `yassine-admin` (Keycloak) | admin1234  | Administrateur | Console `http://localhost:8080` |
 
 ---
 
@@ -584,4 +574,5 @@ Rejouer le même événement (même `eventId`) : le service détecte le doublon 
 ![Détection du doublon](images/detectionDeDoublant.png)
 
 ---
+
 
