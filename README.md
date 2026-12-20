@@ -1,134 +1,135 @@
-# eBank Bot — Microservices bancaires & assistant IA
+# E-Bank — Microservices bancaires, demandes de crédit & assistant IA (Telegram / MCP)
 
 ## 1. Présentation
 
-**eBank Bot** est une application bancaire construite sur une **architecture microservices** et dotée d'un **assistant conversationnel basé sur l'IA**.
+**E-Bank** est une application bancaire construite sur une **architecture microservices** (Spring Boot), avec un frontend **Angular**, une sécurité **Keycloak / OAuth 2.0**, des échanges asynchrones **Apache Kafka** et un **assistant conversationnel IA** (Spring AI + MCP) accessible depuis **Telegram** et **Discord**.
 
-Le backend est composé de services Spring Boot indépendants, responsables de la gestion des clients, de la gestion des comptes bancaires, de la découverte de services, du routage des API et des interactions assistées par l'IA.
+Ce dépôt couvre le projet complémentaire du Pr. Mohamed YOUSSFI : un **parcours sécurisé de demande de crédit**, du dépôt par le client jusqu'à la décision du conseiller, avec **deux modes de dépôt** :
 
-L'assistant utilise **Spring AI** et **OpenAI** pour traiter des questions en langage naturel. Grâce au **Model Context Protocol (MCP)**, il peut interagir avec les services clients et bancaires pour consulter des informations et exécuter certaines opérations.
+- **Depuis Angular** : le client connecté saisit montant et durée, confirme, et reçoit la référence de sa demande.
+- **Depuis Telegram via MCP** : le client associe son compte Telegram à son identité E-Bank (login Keycloak), le chatbot recueille montant et durée, récapitule, attend une **confirmation explicite**, puis appelle un **outil MCP** qui transmet la demande au microservice de crédit.
 
-L'assistant est également intégré à **Discord**, ce qui permet de dialoguer avec le chatbot directement depuis un serveur ou en message privé.
-
-> Le projet est développé de manière incrémentale. Le backend et les intégrations du chatbot sont implémentés et testés ; le frontend Angular constitue la prochaine étape.
+Les deux canaux passent par **le même microservice**, qui rattache chaque demande à l'identité vérifiée du client.
 
 ---
 
 ## 2. Objectifs du projet
 
-- Mettre en place un backend modulaire avec des microservices Spring Boot.
-- Séparer la gestion des clients et celle des comptes bancaires dans des services indépendants.
-- Activer la découverte de services avec Netflix Eureka.
-- Centraliser l'accès aux services avec Spring Cloud Gateway.
-- Implémenter la communication inter-services avec OpenFeign.
-- Améliorer la résilience grâce à des mécanismes de circuit breaker.
-- Intégrer un assistant IA avec Spring AI et OpenAI.
-- Exposer les capacités métier à l'assistant via des outils MCP.
-- Conserver l'historique des conversations avec la mémoire de chat de Spring AI.
-- Fournir un accès au chatbot via REST et Discord.
-- Préparer le backend à l'intégration d'un frontend Angular.
+- Microservices Spring Boot indépendants (clients, comptes, crédit, notifications, bot).
+- Découverte de services (Eureka) et point d'entrée unique (Spring Cloud Gateway).
+- Communication inter-services (OpenFeign) avec circuit breaker.
+- **Microservice de demandes de crédit** avec sa propre base de données.
+- **Événements Kafka** : publication à la création et à la décision, après enregistrement en base, avec la référence comme clé.
+- **Microservice de notifications** idempotent (un seul enregistrement par événement).
+- **Sécurité Keycloak / OIDC** côté Angular, **OAuth 2.0 + Spring Security** côté API, droits appliqués côté serveur.
+- **Tableau de bord conseiller** (en attente / acceptées / refusées, délai moyen, filtre par période).
+- Assistant IA avec Spring AI et outils MCP, accessible via REST, Discord et Telegram.
 
 ---
 
 ## 3. Architecture
 
-Chaque service a une responsabilité précise.
+### 3.1 Schéma d'architecture
 
 ```mermaid
 flowchart TB
-    User[Utilisateur]
-    Angular[Frontend Angular - Prévu]
+    Client[Client]
+    Advisor[Conseiller]
+    Angular[Frontend Angular<br/>:4200]
+    Telegram[Client Telegram]
     Discord[Client Discord]
-    Gateway[Spring Cloud Gateway<br/>Port 9999]
+    KC[Keycloak<br/>:8080 - realm ebank]
+    Gateway[Spring Cloud Gateway<br/>:9999]
+    Eureka[Eureka<br/>:8761]
 
-    Customer[Customer Service<br/>Port 8056]
-    EBank[eBank Service<br/>Port 8057]
-    Bot[eBank Bot<br/>Port 8058]
-    Eureka[Eureka Discovery Server<br/>Port 8761]
+    Customer[Customer Service<br/>:8056]
+    EBank[eBank Service<br/>:8057]
+    Credit[Credit Service<br/>:8059]
+    Notif[Notification Service]
+    Bot[eBank Bot<br/>:8058<br/>Spring AI + MCP client]
+    LLM[LLM<br/>OpenAI / Groq]
+    Kafka[(Apache Kafka<br/>:9092)]
+    DBC[(DB crédit)]
+    DBN[(DB notifications)]
 
-    AI[Spring AI ChatClient]
-    OpenAI[OpenAI GPT-4o]
-    MCP[Intégration des outils MCP]
-
-    User --> Angular
-    Angular --> Gateway
-    User --> Gateway
-    Discord --> Bot
+    Client --> Angular
+    Advisor --> Angular
+    Angular -- "OIDC (code + PKCE)" --> KC
+    Angular -- "JWT Bearer" --> Gateway
     Gateway --> Customer
     Gateway --> EBank
-    Gateway --> Bot
+    Gateway --> Credit
+    Gateway --> Notif
 
-    Bot --> AI
-    AI --> OpenAI
-    AI --> MCP
-    MCP --> Customer
-    MCP --> EBank
+    Telegram --> Bot
+    Discord --> Bot
+    Bot -- "/login (OIDC)" --> KC
+    Bot --> LLM
+    Bot -- "Outil MCP : submitCreditRequest<br/>(après confirmation explicite)" --> Credit
+    Bot -- "MCP" --> Customer
+    Bot -- "MCP" --> EBank
 
-    Customer -. Enregistrement .-> Eureka
-    EBank -. Enregistrement .-> Eureka
-    Bot -. Enregistrement .-> Eureka
-    Gateway -. Découverte de services .-> Eureka
+    Credit --> DBC
+    Credit -- "credit-request-created<br/>credit-request-decided<br/>(clé = référence)" --> Kafka
+    Kafka -- "credit-request-decided" --> Notif
+    Notif --> DBN
+
+    Credit -. valide le JWT .-> KC
+    Notif -. valide le JWT .-> KC
+    Customer -. enregistrement .-> Eureka
+    EBank -. enregistrement .-> Eureka
+    Credit -. enregistrement .-> Eureka
+    Notif -. enregistrement .-> Eureka
+    Bot -. enregistrement .-> Eureka
+    Gateway -. découverte .-> Eureka
 ```
 
-> Le frontend Angular est prévu. Les routes exactes de la Gateway dépendent des mappings configurés.
+> ⚠️ À compléter : exporter ce schéma en image (`docs/images/architecture.png`) et l'ajouter ici pour le rendu final (le diagramme Mermaid ci-dessus s'affiche directement sur GitHub).
 
-### Composants principaux
+### 3.2 Les deux parcours de dépôt
+
+| Étape | Parcours Angular | Parcours Telegram (MCP) |
+|---|---|---|
+| Authentification | Login Keycloak (OIDC) dans Angular | `/login` : lien Keycloak → callback `localhost:8058/auth/callback` → compte Telegram associé |
+| Saisie | Formulaire montant + durée | Dialogue avec le chatbot |
+| Confirmation | Bouton « Soumettre ma demande » | Réponse explicite « Oui » après récapitulatif |
+| Appel | `POST /credit-requests` via la Gateway (JWT) | Outil MCP → `POST /credit-requests` (identité Keycloak associée) |
+| Résultat | Référence affichée + historique | Référence renvoyée dans le chat |
+| Annulation | — | « Non » ou échange interrompu → **aucune demande créée** |
+
+### 3.3 Composants principaux
 
 | Composant | Port | Responsabilité |
 |---|---|---|
-| Customer Service | 8056 | Opérations métier liées aux clients |
-| eBank Service | 8057 | Opérations métier liées aux comptes bancaires |
-| eBank Bot | 8058 | Assistant IA, endpoint de chat et intégrations chatbot |
+| Customer Service | 8056 | Gestion des clients (+ outils MCP) |
+| eBank Service | 8057 | Gestion des comptes bancaires (+ outils MCP) |
+| eBank Bot | 8058 | Assistant IA, endpoint de chat, Discord, Telegram, client MCP |
+| **Credit Service** | **8059** | **Demandes de crédit, décisions, statistiques, publication Kafka** |
+| **Notification Service** | À compléter | **Consommation des événements de décision, notifications client** |
 | Eureka Discovery Server | 8761 | Enregistrement et découverte des services |
 | Spring Cloud Gateway | 9999 | Point d'entrée centralisé des API |
-| Frontend Angular | À définir | Interface utilisateur — prévu |
+| **Keycloak** | **8080** | **Identité, rôles `CLIENT` / `ADVISOR`, OIDC** |
+| **Apache Kafka** | **9092** | **Bus d'événements** |
+| Frontend Angular | 4200 | Espace client + tableau de bord conseiller |
 
 ---
 
 ## 4. Stack technique
 
-### Backend
-- **Java** — langage principal.
-- **Spring Boot** — développement applicatif et injection de dépendances.
-- **Spring Web** — endpoints HTTP et REST.
-- **Spring Data JPA** — persistance, là où elle est configurée.
-- **Spring Cloud Netflix Eureka** — découverte de services.
-- **Spring Cloud Gateway** — routage centralisé des requêtes.
-- **Spring Cloud OpenFeign** — communication HTTP déclarative entre services.
-- **Circuit Breaker** — résilience des appels inter-services.
-
-### IA et chatbot
-- **Spring AI** — intégration avec les modèles de langage.
-- **OpenAI GPT-4o** — modèle utilisé par l'assistant.
-- **Model Context Protocol (MCP)** — expose les opérations métier comme outils accessibles à l'IA.
-- **Spring AI ChatMemory** — gestion de l'historique des conversations.
-- **Discord** — interaction avec le chatbot via un bot Discord.
-- **Telegram** — intégration disponible lorsque la configuration du bot correspondant est activée.
-
-### Outils de développement
-- **Maven** — gestion des dépendances et build.
-- **Git** — gestion de versions.
-- **IntelliJ IDEA** — environnement de développement.
+**Backend** : Java, Spring Boot, Spring Web, Spring Data JPA, Spring Cloud (Eureka, Gateway, OpenFeign, Circuit Breaker), **Spring Security (OAuth2 Resource Server)**, **Spring Kafka**.
+**Frontend** : Angular (Keycloak / OIDC).
+**Sécurité** : Keycloak, OpenID Connect, OAuth 2.0 (JWT).
+**Messagerie** : Apache Kafka 4.1.1 (mode KRaft).
+**IA / chatbot** : Spring AI, OpenAI GPT-4o / Groq, Model Context Protocol (MCP), Spring AI ChatMemory, Telegram, Discord.
+**Outils** : Maven, Docker, Git, IntelliJ IDEA, Postman.
 
 ---
 
 ## 5. Les microservices
 
-### 5.1 Customer Service
+### 5.1 Customer Service (8056)
 
-**Port : 8056**
-
-Ce service gère les opérations métier liées aux clients. Ses outils MCP sont :
-
-| Outil | Description |
-|---|---|
-| `getAllCustomers` | Récupère la liste des clients |
-| `findCustomerById(Long)` | Récupère un client par son identifiant |
-| `saveCustomer(Customer)` | Enregistre un client |
-
-Endpoint MCP : `http://localhost:8056/mcp`
-
-**API REST exposée** (documentation Swagger) :
+Outils MCP : `getAllCustomers`, `findCustomerById(Long)`, `saveCustomer(Customer)` — endpoint MCP `http://localhost:8056/mcp`.
 
 | Méthode | Route | Description |
 |---|---|---|
@@ -138,236 +139,313 @@ Endpoint MCP : `http://localhost:8056/mcp`
 
 ![Swagger — Customer Service](images/01-swagger-customer-service.png)
 
-*Documentation OpenAPI du Customer Service (port 8056).*
+*Documentation OpenAPI du Customer Service.*
 
 Accès via la Gateway : `http://localhost:9999/CUSTOMER-SERVICE/customers`
 
 ![Liste des clients via la Gateway](images/02-gateway-customers.png)
 
-*Liste des clients retournée en JSON à travers Spring Cloud Gateway.*
+### 5.2 eBank Service (8057)
 
-### 5.2 eBank Service
-
-**Port : 8057**
-
-Ce service gère les comptes bancaires indépendamment du Customer Service. Ses outils MCP sont :
-
-| Outil | Description |
-|---|---|
-| `getAllAccounts` | Récupère la liste des comptes bancaires |
-| `findAccountById(Long)` | Récupère un compte par son identifiant |
-| `saveAccount(Account)` | Enregistre un compte bancaire |
-
-Endpoint MCP : `http://localhost:8057/mcp`
-
-**API REST exposée** (documentation Swagger) :
+Outils MCP : `getAllAccounts`, `findAccountById(Long)`, `saveAccount(Account)` — endpoint MCP `http://localhost:8057/mcp`.
 
 | Méthode | Route | Description |
 |---|---|---|
-| GET | `/accounts` | Liste des comptes bancaires |
+| GET | `/accounts` | Liste des comptes |
 | POST | `/accounts` | Création d'un compte |
 | GET | `/accounts/{id}` | Détail d'un compte |
 
 ![Swagger — eBank Service](images/08-swagger-ebank-service.png)
 
-*Documentation OpenAPI et test de `GET /accounts` sur l'eBank Service (port 8057).*
-
 Accès via la Gateway : `http://localhost:9999/EBANK-SERVICE/accounts`
 
 ![Liste des comptes via la Gateway](images/03-gateway-accounts.png)
 
-*Liste des comptes bancaires retournée en JSON à travers Spring Cloud Gateway.*
+### 5.3 Eureka (8761) et Gateway (9999)
 
-### 5.3 Eureka Discovery Server
+Eureka assure l'enregistrement/découverte ; la Gateway route vers `/<NOM-DU-SERVICE>/**` (ex. `/CUSTOMER-SERVICE/**`, `/EBANK-SERVICE/**`, `/CREDIT-SERVICE/**`).
 
-**Port : 8761**
+### 5.4 Credit Service (8059)
 
-Eureka assure l'enregistrement et la découverte des services : au lieu de s'appuyer exclusivement sur des adresses codées en dur, les services enregistrés se découvrent via le registre.
+Microservice Spring Boot avec **sa propre base de données**.
 
-Tableau de bord : `http://localhost:8761/`
+- Une demande enregistrée reçoit une **référence** (UUID) et le statut **`PENDING`** (« En attente »).
+- Le conseiller peut **accepter** ou **refuser** (motif obligatoire pour un refus). Une demande traitée **conserve sa décision**.
+- Les demandes des deux canaux sont validées par le même service et rattachées à l'identité du client issue du JWT.
+- Publication Kafka **après enregistrement en base**, avec la **référence comme clé**.
 
-### 5.4 Spring Cloud Gateway
+Exemple de réponse (`201 Created`) :
 
-**Port : 9999**
+```json
+{
+  "id": 1,
+  "reference": "03be07a7-7c29-495f-9afb-0944d1f6c454",
+  "customerId": 1,
+  "amount": 50000.0,
+  "duration": 36,
+  "status": "PENDING",
+  "decisionReason": null,
+  "submissionDate": "2026-12-19T15:16:34.7786109",
+  "decisionDate": null
+}
+```
 
-Point d'entrée centralisé pour les requêtes vers les services backend. Ses responsabilités :
+![Création d'une demande via Postman](images/test_creation_creditRequest.png)
 
-- Router les requêtes vers le microservice approprié.
-- Centraliser l'accès aux routes de services configurées.
-- S'intégrer à l'architecture de découverte de services.
+![Récupération via la Gateway](images/test_getCreditRequestsViaGateway.png)
 
-Les routes de la Gateway doivent correspondre aux définitions configurées dans l'application. Dans ce projet, les services sont accessibles via leur nom Eureka, par exemple `/CUSTOMER-SERVICE/**` et `/EBANK-SERVICE/**`.
+> ⚠️ À compléter : tableau exact des routes du Credit Service (dépôt, mes demandes, liste conseiller, décision, statistiques) selon vos contrôleurs.
 
-### 5.5 eBank Bot
+| Méthode | Route | Rôle requis |
+|---|---|---|
+| POST | `/credit-requests` | `CLIENT` |
+| GET | `/credit-requests/mine` *(à adapter)* | `CLIENT` |
+| GET | `/credit-requests` | `ADVISOR` |
+| PUT/POST | `/credit-requests/{id}/decision` *(à adapter)* | `ADVISOR` |
+| GET | `/credit-requests/stats` *(à adapter)* | `ADVISOR` |
 
-**Port : 8058**
+### 5.5 Notification Service
 
-Interface conversationnelle entre les utilisateurs, le modèle d'IA et les microservices bancaires. Ses responsabilités :
+- Consomme les événements de **décision** (`credit-request-decided`).
+- Enregistre une **notification** consultable par le client dans Angular.
+- **Idempotence** : chaque événement a un `eventId` unique ; un événement reçu plusieurs fois ne crée qu'**une seule** notification (vérification `event_id` avant insertion).
 
-- Recevoir des questions en langage naturel.
-- Envoyer les prompts au `ChatClient` de Spring AI.
-- Utiliser un prompt système pour définir le rôle de l'assistant.
-- Conserver l'historique via la mémoire de chat.
-- Se connecter au Customer Service et à l'eBank Service via MCP.
-- Retourner la réponse générée via HTTP.
-- Traiter les messages reçus via Discord.
+### 5.6 eBank Bot (8058)
+
+- Reçoit les questions en langage naturel (REST, Discord, Telegram).
+- Utilise le `ChatClient` Spring AI, un prompt système et la mémoire de conversation.
+- Se connecte aux services via **MCP** (clients, comptes, crédit).
+- Gère l'association **compte Telegram ↔ identité Keycloak** (`/login`, `/me`, `/logout`).
 
 Connexions MCP :
 
 ```
 Customer MCP : http://localhost:8056/mcp
 eBank MCP    : http://localhost:8057/mcp
+Credit MCP   : à compléter (http://localhost:8059/mcp)
 ```
 
 ---
 
-## 6. Assistant IA et intégration MCP
+## 6. Événements Kafka
 
-### 6.1 Spring AI ChatClient
+### 6.1 Topics et événements
 
-Le chatbot utilise le `ChatClient` de Spring AI pour communiquer avec le modèle OpenAI configuré.
+| Topic | Publié par | Moment | Clé Kafka | Consommé par |
+|---|---|---|---|---|
+| `credit-request-created` | Credit Service | Après enregistrement d'une demande (Angular ou Telegram) | référence | *(audit / dashboard selon extension)* |
+| `credit-request-decided` | Credit Service | Après la décision du conseiller | référence | Notification Service |
 
-Le prompt système définit l'assistant comme un assistant bancaire centré sur les clients et les comptes bancaires, et lui demande de ne pas inventer d'informations lorsque le contexte nécessaire n'est pas disponible.
+Exemple de message `CREATED` observé avec `kafka-console-consumer` :
 
-### 6.2 Model Context Protocol
+```json
+{"eventId":"29d19e22-...","eventType":"CREATED","reference":"108eead1-3f9d-4b91-8d3d-e5d5da4dedb4",
+ "customerId":3,"amount":10001.0,"duration":12,"status":"PENDING","decisionReason":null,
+ "submissionDate":[2026,12,20,17,0,32,837701000],"decisionDate":null}
+```
 
-MCP fournit un moyen standardisé pour une application d'IA d'accéder aux capacités exposées par d'autres services.
+### 6.2 Configuration Kafka (Docker)
 
-Le flux d'intégration est le suivant :
+```yaml
+services:
+  kafka:
+    image: apache/kafka:4.1.1
+    container_name: ebank-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    restart: unless-stopped
 
-1. L'utilisateur envoie une question.
-2. L'eBank Bot transmet le prompt au modèle d'IA.
-3. L'assistant peut utiliser les outils MCP mis à disposition par l'application.
-4. Le microservice concerné exécute l'opération métier demandée.
-5. Le résultat de l'outil est renvoyé à l'assistant.
-6. L'assistant formule une réponse pour l'utilisateur.
+volumes:
+  kafka_data:
+```
 
-La capacité de l'assistant à exécuter une opération métier dépend des outils enregistrés auprès du `ChatClient` ainsi que des permissions et validations implémentées dans les services.
+Démarrage : `docker compose up -d kafka`
 
-### 6.3 Mémoire de conversation
+Création des topics *(si la création automatique est désactivée)* :
 
-La mémoire de chat de Spring AI sert à conserver le contexte des conversations.
+```bash
+docker exec -it ebank-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+  --create --topic credit-request-created --partitions 1 --replication-factor 1
+docker exec -it ebank-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+  --create --topic credit-request-decided --partitions 1 --replication-factor 1
+```
 
-Chaque requête doit inclure un `conversationId` identifiant la conversation dont l'historique doit être récupéré. Réutiliser le même identifiant permet de conserver l'historique ; un identifiant différent sépare les historiques.
+Lecture des événements :
 
-> Pour un déploiement multi-utilisateurs, les identifiants de conversation doivent être conçus pour éviter tout partage involontaire de contexte entre utilisateurs.
+```bash
+docker exec -it ebank-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic credit-request-created --from-beginning \
+  --property print.key=true
+```
+
+### 6.3 Configuration du consommateur (Notification Service)
+
+```properties
+# Kafka Consumer
+spring.kafka.bootstrap-servers=localhost:9092
+spring.kafka.consumer.group-id=notification-service-group
+spring.kafka.consumer.auto-offset-reset=earliest
+
+spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+spring.kafka.consumer.value-deserializer=org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+
+# Type Java attendu pour les messages reçus
+spring.kafka.consumer.properties[spring.json.value.default.type]=com.yassine.notificationservice.events.CreditRequestEvent
+
+# Utiliser le type défini ci-dessus plutôt que celui de l'en-tête Kafka
+spring.kafka.consumer.properties[spring.json.use.type.headers]=false
+spring.kafka.consumer.properties[spring.json.trusted.packages]=com.yassine.notificationservice.events
+```
+
+`auto-offset-reset=earliest` + `group-id` fixe : après un arrêt du consommateur, les événements publiés entre-temps sont lus au redémarrage.
+
+> ⚠️ À compléter : ajouter la configuration **producteur** du Credit Service (`StringSerializer` pour la clé, sérialiseur JSON pour la valeur) si vous voulez la documenter.
+
+### 6.4 Preuves
+
+![Dépôt Angular — référence et statut PENDING](images/test_kafka1.png)
+
+![Log « Événement publié dans credit-request-created »](images/test_kafka2.png)
+
+![Message lu dans le topic avec kafka-console-consumer](images/test_kafka3.png)
+
+![Log « Événement publié dans credit-request-decided » après la décision](images/test_notification3.png)
 
 ---
 
-## 7. API HTTP
+## 7. Sécurité avec Keycloak
 
-### Endpoint de chat
+### 7.1 Configuration
 
-Le chatbot expose un endpoint `GET` pour tester les interactions conversationnelles.
+- Realm : `ebank` (Keycloak sur `http://localhost:8080`).
+- Client **`ebank-angular`** : OpenID Connect, *Standard flow* (code + PKCE), client public.
+    - Root URL / Home URL : `http://localhost:4200`
+    - Valid redirect URIs : `http://localhost:4200/*`
+    - Valid post logout redirect URIs : `http://localhost:4200/*`
+    - Web origins : `http://localhost:4200`
+- Client du bot (callback Telegram) : redirection `http://localhost:8058/auth/callback`.
+- Rôles realm : **`CLIENT`** et **`ADVISOR`**.
 
-```
-GET /chat
-```
+![Création du client Angular — étape 1](images/createClientAngular1.png)
+![Création du client Angular — étape 2](images/createClientAngular2.png)
+![Création du client Angular — URLs de redirection](images/createClientAngular3.png)
+![Redirections Keycloak pour l'eBank Bot](images/ConfigurerLesRedirectionsKeycloakEbankBot.png)
+![Rôle CLIENT](images/createRoleClient.png)
+![Rôle ADVISOR](images/createRoleAdvisor.png)
+![Utilisateur yassine (client)](images/createUserYassine.png)
+![Utilisateur imane (client)](images/createUserImane.png)
+![Utilisateur conseiller](images/createUserAdvisor.png)
 
-**URL de base :** `http://localhost:8058`
+### 7.2 Droits appliqués côté serveur (Spring Security)
 
-**Paramètres de requête**
+| Rôle | Droits |
+|---|---|
+| `CLIENT` | Déposer une demande ; consulter **uniquement ses propres** demandes et notifications |
+| `ADVISOR` | Consulter et traiter toutes les demandes ; accéder au tableau de bord |
 
-| Paramètre | Obligatoire | Description |
-|---|---|---|
-| `query` | Non | Question en langage naturel ; valeur par défaut : `Bonjour` |
-| `conversationId` | Non | Identifiant de conversation ; valeur par défaut : `default` |
+Les API sont des *resource servers* OAuth 2.0 qui valident le JWT émis par Keycloak ; l'identité du client est lue dans le token (jamais dans le corps de la requête).
 
-**Exemple de requête**
+---
+
+## 8. Frontend Angular
+
+- Connexion via Keycloak (OIDC).
+- **Espace client** : formulaire de dépôt (montant, durée), référence affichée après confirmation, « Historique de mes demandes », « Mes notifications ».
+- **Tableau de bord conseiller** (`/advisor-dashboard`) : compteurs *En attente / Acceptées / Rejetées*, **délai moyen de traitement**, **filtre par période de soumission**, liste de toutes les demandes avec bouton **Traiter** (modale Accepter / Rejeter + motif).
+
+![Authentification client dans Angular](images/test_authenticationYassineUser.png)
+![Authentification conseiller](images/test_advisorAuthentication.png)
+![Dépôt d'une demande après authentification](images/createCreditRequestAfterAuthentication.png)
+![Dépôt d'une demande depuis Angular](images/testAddingCreditRequestViaAngular.png)
+![Tableau de bord conseiller (accès avec le rôle conseiller)](images/AccessAdvisorDashboardWithAdvisorRole.png)
+![Traitement d'une demande (modale)](images/test_notification2.png)
+
+---
+
+## 9. Assistant IA, MCP et Telegram
+
+### 9.1 Spring AI et MCP
+
+Le bot envoie les prompts au `ChatClient` Spring AI ; le modèle peut appeler les outils MCP exposés par les microservices. L'opération réellement exécutée dépend des outils enregistrés **et des contrôles d'accès des services**.
+
+### 9.2 Association Telegram ↔ identité E-Bank
+
+1. `/start` : le bot présente les commandes (`/login`, `/me`, `/logout`).
+2. `/login` : le bot envoie un lien Keycloak (flux *authorization code + PKCE*).
+3. Le client s'authentifie sur la page Keycloak, puis est redirigé vers `http://localhost:8058/auth/callback` (« Connexion réussie ! »).
+4. `/me` confirme que le compte E-Bank est connecté ; `/logout` déconnecte et efface l'historique de conversation.
+
+![/start](images/testerConnexionTelegramKeycloak1.png)
+![/login — lien Keycloak](images/testerConnexionTelegramKeycloak2.png)
+![Page de connexion Keycloak](images/testerConnexionTelegramKeycloak3.png)
+![Callback — connexion réussie](images/testerConnexionTelegramKeycloak4.png)
+![/me et début du dépôt (récapitulatif)](images/testerConnexionTelegramKeycloak5.png)
+![Demande enregistrée après confirmation](images/testerConnexionTelegramKeycloak6.png)
+![/logout puis accès refusé aux demandes](images/testerConnexionTelegramKeycloak7.png)
+![Nouveau dépôt : récapitulatif et confirmation](images/testerConnexionTelegramKeycloak8.png)
+![Utilisateur non connecté : /login requis](images/testerConnexionTelegramKeycloak9.png)
+
+### 9.3 Dépôt d'une demande via Telegram
+
+Le chatbot recueille montant et durée, **récapitule**, puis attend une confirmation explicite (« Oui »). Seulement alors, l'outil MCP transmet la demande au Credit Service et la référence est renvoyée au client. Une réponse « Non » ou un échange interrompu **ne crée aucune demande**.
+
+![Dépôt Telegram — récapitulatif, confirmation, référence](images/test_creation_creditRequestWithTelegram.png)
+![Demande enregistrée après confirmation](images/creditRequestEnregistreeApresConfirmation.png)
+![Aucune demande enregistrée sans confirmation](images/creditRequestPasEnregistree.png)
+
+### 9.4 Endpoint de chat (tests)
 
 ```
 GET http://localhost:8058/chat?query=Bonjour&conversationId=test-1
 ```
 
-**Exemple de question bancaire**
+| Paramètre | Obligatoire | Description |
+|---|---|---|
+| `query` | Non | Question (défaut : `Bonjour`) |
+| `conversationId` | Non | Identifiant de conversation (défaut : `default`) |
 
-```
-http://localhost:8058/chat?query=Quels%20sont%20les%20clients%20disponibles%3F&conversationId=test-1
-```
-
-L'endpoint retourne la réponse de l'assistant en **texte brut** (`text/plain`). Le contenu exact dépend du prompt, des outils MCP disponibles, des données retournées par les services et du modèle de langage.
-
-### Exemples de résultats
-
-**Liste des clients** — l'assistant interroge le Customer Service via MCP :
-
+![Swagger du chatbot (port 8058)](images/screencapture-localhost-8058-swagger-ui-index-html-2026-10-12-09_53_58.png)
 ![Chat — liste des clients](images/05-chat-liste-clients.png)
+![Chat — liste des comptes](images/06-chat-liste-comptes.png)
+![Chat — question hors périmètre](images/07-chat-question-hors-sujet.png)
 
-**Liste des comptes bancaires** — l'assistant interroge l'eBank Service via MCP :
+> ⚠️ `default` ne convient qu'aux tests locaux : en production, utiliser un identifiant par utilisateur/session.
 
-![Chat — liste des comptes bancaires](images/06-chat-liste-comptes.png)
+### 9.5 Discord
 
-**Question hors périmètre bancaire** — l'assistant répond également à des questions générales :
-
-![Chat — question hors sujet](images/07-chat-question-hors-sujet.png)
-
-
-
-
-
-
-> ⚠️ L'identifiant par défaut (`default`) est pratique pour les tests en local. Une application en production doit fournir un identifiant adapté par utilisateur ou par session plutôt que de partager une conversation unique.
-
----
-
-## 8. Intégration Discord
-
-L'intégration Discord permet de communiquer avec l'assistant IA depuis un serveur Discord ou en message privé.
-
-Le gestionnaire de messages suit ces étapes :
-
-1. Il reçoit un événement de message Discord.
-2. Il ignore les messages écrits par des bots.
-3. Il extrait le texte du message.
-4. Il utilise l'identifiant du canal Discord comme identifiant de conversation.
-5. Il appelle l'agent IA eBank.
-6. Il renvoie la réponse générée dans le canal Discord.
+Le gestionnaire ignore les messages de bots, utilise l'ID du canal comme `conversationId` et appelle l'agent.
 
 ![Bot Discord ebank-app](images/04-discord-bot.png)
 
-*Le bot `ebank-app` répond sur Discord avec la liste des clients.*
+### 9.6 Telegram avec un autre fournisseur LLM (Groq) — tests d'outils MCP
 
-L'utilisation de l'identifiant du canal signifie que les messages d'un même canal partagent le même historique. Si une isolation par utilisateur est nécessaire, l'identifiant peut combiner l'ID du canal et celui de l'auteur.
-
-**Configuration Discord**
-
-- Le bot nécessite un token valide, configuré en dehors du code source.
-- Le bot doit être invité sur le serveur avec les permissions et les *message intents* requis par l'implémentation.
+![Comptes via Groq](images/listeComptesBancairesViaGroq.png)
+![Clients via Groq](images/listeDesClientsViaGroq.png)
+![Comptes via Telegram](images/listeComptesBancairesViaTelegram.png)
+![Clients via Telegram](images/listeDesClientsViaTelegram.png)
 
 ---
 
+## 10. Configuration
 
-
-## 8.2 Intégration Telegram
-
-**Liste Comptes Bancaires Via Groq**
-
-![Liste Comptes Bancaires Via Groq](images/listeComptesBancairesViaGroq.png)
-
-
-**Liste Clients Bancaires Via Groq**
-
-![Liste Clients Bancaires Via Groq](images/listeDesClientsViaGroq.png)
-
-
-**Liste Comptes Bancaires Via Telegram**
-
-![Liste Comptes Bancaires Via Telegram](images/listeComptesBancairesViaTelegram.png)
-
-
-**Liste Clients Bancaires Via Telegram**
-
-![Liste Clients Bancaires Via Telegram](images/listeDesClientsViaTelegram.png)
-
-## 9. Configuration
-
-La configuration principale se trouve dans les fichiers `application.properties` ou `application.yml` de chaque microservice.
-
-Configuration de l'eBank Bot :
+### 10.1 eBank Bot
 
 ```properties
 spring.application.name=ebank-bot
-
 server.port=8058
 
 spring.ai.openai.api-key=${OPENAI_API_KEY}
@@ -378,168 +456,132 @@ spring.cloud.config.enabled=false
 
 spring.ai.mcp.client.streamable-http.connections.customer.url=http://localhost:8056/mcp
 spring.ai.mcp.client.streamable-http.connections.ebank.url=http://localhost:8057/mcp
+# à compléter : connexion MCP du Credit Service
 ```
 
-Le token Discord doit également être fourni via une variable d'environnement et mappé sur la propriété de configuration utilisée par l'intégration Discord.
-
-### Variables d'environnement
+### 10.2 Variables d'environnement
 
 ```bash
-OPENAI_API_KEY=<votre-clé-api-openai>
-DISCORD_TOKEN=<votre-token-bot-discord>
-TELEGRAM_BOT_TOKEN=<votre-token-bot-telegram-si-activé>
+OPENAI_API_KEY=<clé-api-openai>        # ou GROQ_API_KEY selon le fournisseur utilisé
+DISCORD_TOKEN=<token-bot-discord>
+TELEGRAM_BOT_TOKEN=<token-bot-telegram>
 ```
 
-Ces valeurs sont des exemples de noms de variables. Chaque propriété de l'application doit référencer la variable correspondante.
+### 10.3 Règles de sécurité
 
-### Règles de sécurité
-
-- Ne jamais committer de clés API ou de tokens de bot dans Git.
-- Ne pas écrire d'identifiants directement dans le code Java.
-- Garder les fichiers d'environnement locaux hors du contrôle de version.
-- Révoquer et renouveler tout token accidentellement exposé.
-- Mettre en place une authentification et une autorisation adaptées avant d'exposer des opérations bancaires en dehors d'un environnement de développement local.
+- Ne jamais committer de clés API ou de tokens (utiliser des variables d'environnement, `.gitignore`).
+- Révoquer et renouveler tout token exposé.
+- Aucune confiance dans l'identité envoyée par le client : toujours l'extraire du JWT.
 
 ---
 
-## 10. Lancer le projet en local
+## 11. Lancer le projet
 
-### Prérequis
+### 11.1 Prérequis
 
-- Un JDK compatible avec le projet.
-- Maven ou le Maven Wrapper inclus dans le dépôt.
-- Un IDE, par exemple IntelliJ IDEA.
-- Une clé API OpenAI valide.
-- Des identifiants Discord et/ou Telegram si ces intégrations sont utilisées.
-- Toute base de données requise par les services, configurée avant leur démarrage.
+JDK 17+ (adapter à votre version), Maven, Node.js + Angular CLI, Docker, clés API (LLM) et tokens (Telegram / Discord).
 
-### Ordre de démarrage
+### 11.2 Étapes de lancement
 
-1. **Eureka Discovery Server** — port 8761
-2. **Customer Service** — port 8056
-3. **eBank Service** — port 8057
-4. **Spring Cloud Gateway** — port 9999
-5. **eBank Bot** — port 8058
+1. **Infrastructure** (Docker) :
+   ```bash
+   docker compose up -d kafka        # Kafka (voir 6.2)
+   docker compose up -d keycloak     # Keycloak :8080 — à compléter selon votre docker-compose
+   ```
+2. **Keycloak** : importer le realm `ebank` (ou le configurer selon la section 7) et créer les utilisateurs de démonstration.
+3. **Eureka** — 8761
+4. **Customer Service** — 8056
+5. **eBank Service** — 8057
+6. **Credit Service** — 8059
+7. **Notification Service**
+8. **Gateway** — 9999
+9. **eBank Bot** — 8058 (avec `TELEGRAM_BOT_TOKEN` et la clé du LLM)
+10. **Angular** :
+    ```bash
+    cd frontend && npm install && ng serve     # http://localhost:4200
+    ```
 
-Cet ordre permet au registre de services et aux services métier de démarrer avant que le chatbot ne tente de s'y connecter.
+Chaque service : `mvn clean install` puis `mvn spring-boot:run`.
 
-### Build et exécution
+### 11.3 Vérifications
 
-Depuis le répertoire du projet Maven concerné :
-
-```bash
-mvn clean install
-```
-
-Pour lancer un service Spring Boot :
-
-```bash
-mvn spring-boot:run
-```
-
-Exécutez ces commandes depuis le répertoire de chaque service, ou adaptez-les à la structure Maven du dépôt.
-
-### Vérifier les services
-
-1. Ouvrir le tableau de bord Eureka : `http://localhost:8761/` et vérifier que les services attendus sont enregistrés.
-2. Tester le chatbot : `http://localhost:8058/chat?query=Bonjour&conversationId=test-1`
-3. Envoyer un second message avec le même `conversationId` pour vérifier la continuité de la conversation.
+- Eureka `http://localhost:8761/` : tous les services enregistrés.
+- `http://localhost:9999/CREDIT-SERVICE/credit-requests` (avec JWT) : réponse `200`.
+- Angular `http://localhost:4200` : redirection vers Keycloak.
 
 ---
 
-## 11. Checklist de tests
+## 12. Comptes de démonstration
 
-Avant d'intégrer Angular, vérifier les points suivants :
+> ⚠️ À compléter avec vos vrais comptes (données fictives uniquement).
 
-- [x] Eureka démarre et affiche les services enregistrés.
-- [x] Le Customer Service démarre correctement.
-- [x] L'eBank Service démarre correctement.
-- [x] La Gateway démarre et applique ses routes configurées.
-- [x] L'eBank Bot démarre sur le port 8058.
-- [x] Le chatbot répond à une salutation simple.
-- [ ] Le chatbot conserve le contexte quand le même `conversationId` est réutilisé.
-- [ ] Un `conversationId` différent sépare l'historique des conversations.
-- [x] La connexion MCP Customer est opérationnelle.
-- [x] La connexion MCP eBank est opérationnelle.
-- [x] L'assistant peut utiliser les outils clients configurés.
-- [x] L'assistant peut utiliser les outils comptes configurés.
-- [x] Le bot Discord reçoit les messages et envoie des réponses.
-- [ ] L'interaction Telegram fonctionne si elle est activée dans la configuration.
-- [ ] Les identifiants sont stockés en dehors du dépôt Git.
-
-> Les cases cochées correspondent à ce qui est démontré par les captures d'écran ci-dessus ; mettez la liste à jour au fil des vérifications.
+| Utilisateur        | Mot de passe  | Rôle | Remarque                                   |
+|--------------------|---------------|---|--------------------------------------------|
+| `yassine`          | `test1234`    | `CLIENT` | `customerId = 3` ; compte Telegram associé |
+| `imane`            | `test1234`    | `CLIENT` | Sert à prouver l'isolation entre clients   |
+| `advidor`             | `test1234`    | `ADVISOR` | Conseiller                                 |
+| `admin` (Keycloak) | `à compléter` | — | Console `http://localhost:8080`            |
 
 ---
 
-## 12. État d'avancement
+## 13. Scénarios à tester (démonstration)
 
-### Composants backend terminés
+### Scénario 1 — Deux dépôts, même compte client (Angular + Telegram)
 
-- Customer Service
-- eBank Service
-- Découverte de services Eureka
-- Spring Cloud Gateway
-- Intégration OpenFeign et circuit breaker
-- Configuration Spring AI et OpenAI
-- Connexions client MCP vers les services clients et bancaires
-- Endpoint de chat avec identifiants de conversation
-- Configuration de la mémoire de chat
-- Intégration du chatbot Discord
+1. Se connecter dans Angular avec `yassine`, déposer une demande → référence affichée.
+2. Associer Telegram (`/login`), déposer une seconde demande via le chatbot, confirmer par « Oui » → référence renvoyée.
+3. Se connecter en conseiller : les **deux demandes** apparaissent.
 
-### Prochaine phase
+![Dépôt Angular](images/testAddingCreditRequestViaAngular.png)
+![Dépôt Telegram](images/test_creation_creditRequestWithTelegram.png)
+![Les deux demandes côté conseiller](images/historiquesDesDemandes.png)
 
-- Frontend Angular
-- Intégration du frontend avec les API backend
-- Interface utilisateur pour les clients et les comptes bancaires
-- Interface de chat pour dialoguer avec l'assistant IA
-- Gestion des erreurs et des états de chargement côté frontend
-- Tests de bout en bout de l'application complète
+### Scénario 2 — Traiter la demande issue de Telegram
 
----
+Le conseiller ouvre « Traiter », accepte (ou refuse avec motif). Le tableau de bord et le statut côté client sont mis à jour.
 
-## 13. Améliorations futures
+![Traitement de la demande Telegram](images/traitementDemande.png)
+![Demande acceptée](images/demandeAcceptee.png)
+![Compteurs mis à jour](images/test_notification5.png)
 
-- Authentification et autorisation par rôles.
-- Validation des données et réponses d'erreur cohérentes entre les services.
-- Tests unitaires et d'intégration automatisés.
-- Meilleure observabilité : logs structurés et health checks.
-- Conteneurisation des services et de leurs dépendances (Docker).
-- Automatisation CI/CD.
-- Isolation sécurisée des conversations.
-- Surveillance et politiques de résilience.
-- Restreindre le prompt système au domaine bancaire pour que l'assistant refuse les questions hors périmètre.
-- Retourner les comptes avec les informations du client associé (le champ `customer` est actuellement `null`) et arrondir les soldes à deux décimales côté API.
-- Intégration de l'application Angular via l'API Gateway.
+### Scénario 3 — Contrôle d'accès côté API
 
----
+- Un client consulte **ses** demandes : autorisé.
+- Un client tente de consulter la demande d'un **autre** client : interdit.
+- Un client tente d'accéder au **tableau de bord** ou de **décider** : interdit.
+- Le conseiller consulte toutes les demandes : autorisé.
 
-## 14. Structure du dépôt
+![Client — accès à ses demandes](images/test_client_authorizedToAccessHisCommands.png)
+![Client — accès refusé aux demandes des autres](images/test_client_unauthorizedToAccessAllOthersCommands.png)
+![Client — accès refusé au tableau de bord](images/tryingToAccessAdvisorDashboardWithUserRole.png)
+![Conseiller — liste complète](images/test_getAllCommandsFotAdvisorRole.png)
+![Conseiller — accès aux demandes](images/tryingToAccessCreditRequestWithAdvisorRole.png)
 
-L'organisation exacte dépend des modules Maven du dépôt. Une organisation logique possible :
+### Scénario 4 — Dépôt Telegram interrompu avant confirmation
 
-```
-ebank-microservices-app/
-├── customer-service/
-├── ebank-service/
-├── ebank-bot/
-├── discovery/
-├── gateway/
-├── docs/
-│   └── images/
-├── README.md
-└── .gitignore
-```
+Démarrer un dépôt, ne pas confirmer (ou répondre « Non ») : **aucune demande créée** (vérifier dans « Mes demandes » et en base).
 
-Adaptez les noms de répertoires à la structure réelle du dépôt.
+![Aucune demande créée sans confirmation](images/creditRequestPasEnregistree.png)
+
+### Scénario 5 — Notifications résilientes (consommateur arrêté puis redémarré)
+
+1. **Arrêter** le Notification Service.
+2. Le conseiller traite une demande → l'événement `credit-request-decided` est publié dans Kafka.
+3. **Redémarrer** le Notification Service : l'événement est lu (offset conservé) et la notification apparaît côté client.
+
+![Événement publié pendant l'arrêt du service](images/evenementPulbieLorsDArretDeNotificationService.png)
+![Événement récupéré après redémarrage](images/evenementRecupererApresDemarrageDeNotificationService.png)
+![Log de réception d'un événement Kafka](images/test_notification4.png)
+![Notifications du client](images/test_notification6.png)
+![Notifications — détail et « Marquer comme lu »](images/test_notification7.png)
+![Notifications d'Imane séparées de celles de Yassine](images/notificationImaneSepareeDeYassine.png)
+
+### Scénario 6 — Rejeu d'un événement : aucun doublon
+
+Rejouer le même événement (même `eventId`) : le service détecte le doublon et ne crée **qu'une seule** notification.
+
+![Rejeu de l'événement](images/eventRejouer.png)
+![Détection du doublon](images/detectionDeDoublant.png)
 
 ---
 
-## 15. Auteur
-
-**Yassine Bahadi** — Étudiant ingénieur en génie logiciel, ENSET Mohammedia
-
-- GitHub : [github.com/YassineBahadi](https://github.com/YassineBahadi)
-- Portfolio : [yassinebahadi.vercel.app](https://yassinebahadi.vercel.app/)
-- LinkedIn : [linkedin.com/in/yassinebahadi](https://www.linkedin.com/in/yassinebahadi/)
-
-Ce projet illustre la mise en œuvre d'une architecture microservices Spring Boot combinée à des interactions bancaires assistées par l'IA grâce à Spring AI et au Model Context Protocol.
