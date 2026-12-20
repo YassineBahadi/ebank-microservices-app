@@ -2,6 +2,9 @@
 package com.yassine.ebankbot.telegram;
 
 import com.yassine.ebankbot.agents.EbankAIAgent;
+import com.yassine.ebankbot.services.TelegramAuthSessionService;
+import com.yassine.ebankbot.services.TelegramCreditTools;
+import com.yassine.ebankbot.services.TelegramOAuthService;
 import jakarta.annotation.PostConstruct;
 
 import org.springframework.ai.chat.messages.UserMessage;
@@ -11,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.UrlResource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MimeTypeUtils;
+import org.springframework.web.client.RestClient;
 
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
 import org.telegram.telegrambots.meta.TelegramBotsApi;
@@ -18,7 +22,6 @@ import org.telegram.telegrambots.meta.api.methods.ActionType;
 import org.telegram.telegrambots.meta.api.methods.GetFile;
 import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.File;
 import org.telegram.telegrambots.meta.api.objects.PhotoSize;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
@@ -27,7 +30,6 @@ import org.telegram.telegrambots.updatesreceivers.DefaultBotSession;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
-
 @Component
 public class TelegramBot extends TelegramLongPollingBot {
 
@@ -38,9 +40,20 @@ public class TelegramBot extends TelegramLongPollingBot {
     private String telegramBotUsername;
 
     private final EbankAIAgent aiAgent;
+    private final TelegramOAuthService oauthService;
+    private final TelegramAuthSessionService authSessionService;
+    private final RestClient.Builder restClientBuilder;
 
-    public TelegramBot(EbankAIAgent aiAgent) {
+    public TelegramBot(
+            EbankAIAgent aiAgent,
+            TelegramOAuthService oauthService,
+            TelegramAuthSessionService authSessionService,
+            RestClient.Builder restClientBuilder) {
+
         this.aiAgent = aiAgent;
+        this.oauthService = oauthService;
+        this.authSessionService = authSessionService;
+        this.restClientBuilder = restClientBuilder;
     }
 
     @PostConstruct
@@ -69,22 +82,94 @@ public class TelegramBot extends TelegramLongPollingBot {
 
         try {
             String messageText = update.getMessage().getText();
+
+            // Commandes Telegram
+            if (messageText != null && messageText.startsWith("/")) {
+
+                String command = messageText.trim()
+                        .split("\\s+")[0]
+                        .split("@")[0];
+
+                switch (command) {
+
+                    case "/start" -> {
+                        sendTextMessage(chatId, """
+                                Bienvenue sur E-Bank Assistant !
+
+                                Commandes disponibles :
+                                /login - Connecter votre compte E-Bank
+                                /me - Vérifier votre connexion
+                                /logout - Déconnecter votre compte
+
+                                Vous pouvez également poser vos questions directement.
+                                """);
+                        return;
+                    }
+
+                    case "/login" -> {
+                        String loginUrl =
+                                oauthService.generateLoginUrl(chatId);
+
+                        sendTextMessage(
+                                chatId,
+                                "Pour connecter votre compte E-Bank, ouvrez ce lien :\n\n"
+                                        + loginUrl
+                        );
+                        return;
+                    }
+
+                    case "/logout" -> {
+                        authSessionService.logout(chatId);
+
+                        aiAgent.clearConversation("telegram-" + chatId);
+
+                        sendTextMessage(
+                                chatId,
+                                "Votre session E-Bank a été déconnectée. Votre historique de conversation a également été effacé."
+                        );
+                        return;
+                    }
+
+                    case "/me" -> {
+                        if (authSessionService.isAuthenticated(chatId)) {
+                            sendTextMessage(
+                                    chatId,
+                                    "Votre compte E-Bank est connecté."
+                            );
+                        } else {
+                            sendTextMessage(
+                                    chatId,
+                                    "Vous n'êtes pas connecté à E-Bank. Utilisez /login."
+                            );
+                        }
+                        return;
+                    }
+
+                    default -> {
+                        sendTextMessage(
+                                chatId,
+                                "Commande inconnue. Utilisez /start pour voir les commandes disponibles."
+                        );
+                        return;
+                    }
+                }
+            }
+
             String caption = update.getMessage().getCaption();
 
             List<Media> mediaList = new ArrayList<>();
 
-            // Récupération de la photo si elle existe
+            // Récupération de la photo
             if (update.getMessage().hasPhoto()) {
 
                 List<PhotoSize> photos = update.getMessage().getPhoto();
-
-                // On récupère la photo de meilleure résolution
                 PhotoSize photo = photos.get(photos.size() - 1);
 
                 GetFile getFile = new GetFile();
                 getFile.setFileId(photo.getFileId());
 
-                File telegramFile = execute(getFile);
+                org.telegram.telegrambots.meta.api.objects.File telegramFile =
+                        execute(getFile);
 
                 String fileUrl =
                         "https://api.telegram.org/file/bot"
@@ -93,7 +178,6 @@ public class TelegramBot extends TelegramLongPollingBot {
                                 + telegramFile.getFilePath();
 
                 URL url = new URL(fileUrl);
-
                 UrlResource resource = new UrlResource(url);
 
                 Media media = new Media(
@@ -104,17 +188,17 @@ public class TelegramBot extends TelegramLongPollingBot {
                 mediaList.add(media);
             }
 
-            // Le texte peut être dans text ou dans caption
-            String query = messageText != null
-                    ? messageText
-                    : caption;
+            // Texte ou légende de la photo
+            String query = messageText != null ? messageText : caption;
 
             if ((query == null || query.isBlank()) && mediaList.isEmpty()) {
-                sendTextMessage(chatId, "Veuillez envoyer un message ou une image.");
+                sendTextMessage(
+                        chatId,
+                        "Veuillez envoyer un message ou une image."
+                );
                 return;
             }
 
-            // Question par défaut si l'utilisateur envoie seulement une image
             if (query == null || query.isBlank()) {
                 query = "Décris cette image et explique ce que tu observes.";
             }
@@ -126,13 +210,27 @@ public class TelegramBot extends TelegramLongPollingBot {
 
             Prompt prompt = new Prompt(userMessage);
 
-            // Afficher l'indicateur de saisie Telegram
             sendTypingQuestion(chatId);
 
-            // Identifiant de conversation propre à chaque chat Telegram
             String conversationId = "telegram-" + chatId;
 
-            String answer = aiAgent.chat(prompt, conversationId);
+            // Outils de crédit associés uniquement au JWT de ce chat
+            String token = authSessionService.getToken(chatId);
+
+            String answer;
+
+            if (token != null && !token.isBlank()) {
+                TelegramCreditTools creditTools =
+                        new TelegramCreditTools(restClientBuilder, token);
+
+                answer = aiAgent.chat(
+                        prompt,
+                        conversationId,
+                        creditTools
+                );
+            } else {
+                answer = aiAgent.chat(prompt, conversationId);
+            }
 
             sendTextMessage(chatId, answer);
 
@@ -150,7 +248,6 @@ public class TelegramBot extends TelegramLongPollingBot {
         }
     }
 
-    // Envoi d'un message texte
     private void sendTextMessage(Long chatId, String text)
             throws TelegramApiException {
 
@@ -162,7 +259,6 @@ public class TelegramBot extends TelegramLongPollingBot {
         execute(message);
     }
 
-    // Afficher les trois points : le bot est en train de répondre
     private void sendTypingQuestion(Long chatId)
             throws TelegramApiException {
 

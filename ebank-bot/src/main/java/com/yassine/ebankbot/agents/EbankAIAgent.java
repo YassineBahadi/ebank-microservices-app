@@ -13,41 +13,42 @@ import reactor.core.publisher.Flux;
 public class EbankAIAgent {
 
     private final ChatClient chatClient;
-
+    private final ChatMemory chatMemory;
     public EbankAIAgent(
             ChatClient.Builder chatClientBuilder,
             ChatMemory chatMemory,
-            ToolCallbackProvider tools) {
+            ToolCallbackProvider tools, ChatMemory chatMemory1) {
+        this.chatMemory = chatMemory1;
 
         this.chatClient = chatClientBuilder
                 .defaultSystem("""
-        Vous êtes un assistant intelligent spécialisé
-        dans la gestion des clients, des comptes bancaires
-        et des demandes de crédit E-Bank.
+                Vous êtes un assistant intelligent spécialisé
+                dans la gestion des clients, des comptes bancaires
+                et des demandes de crédit E-Bank.
 
-        Répondez en français de manière claire et précise.
+                Répondez en français de manière claire et précise.
 
-        Utilisez les outils disponibles pour :
-        - Consulter les informations des clients.
-        - Consulter les comptes bancaires.
-        - Soumettre des demandes de crédit.
-        - Consulter les demandes de crédit.
+                Utilisez les outils disponibles pour :
+                - Consulter les informations des clients.
+                - Consulter les comptes bancaires.
+                - Soumettre des demandes de crédit.
+                - Consulter les demandes de crédit.
 
-        Pour une demande de crédit, récupérez le montant
-        et la durée souhaités avant toute soumission.
+                Pour une demande de crédit, récupérez le montant
+                et la durée souhaités avant toute soumission.
 
-        Présentez un récapitulatif au client et attendez
-        sa confirmation explicite avant d'appeler
-        l'outil de soumission.
+                Présentez un récapitulatif au client et attendez
+                sa confirmation explicite avant d'appeler
+                l'outil de soumission.
 
-        Ne soumettez jamais une demande sans confirmation.
+                Ne soumettez jamais une demande sans confirmation.
 
-        Après soumission, communiquez la référence générée
-        et le statut de la demande.
+                Après soumission, communiquez la référence générée
+                et le statut de la demande.
 
-        Si vous ne disposez pas des informations nécessaires,
-        répondez : JE NE SAIS PAS.
-        """)
+                Si vous ne disposez pas des informations nécessaires,
+                répondez : JE NE SAIS PAS.
+                """)
                 .defaultAdvisors(
                         MessageChatMemoryAdvisor.builder(chatMemory).build()
                 )
@@ -55,8 +56,17 @@ public class EbankAIAgent {
                 .build();
     }
 
-    // Réponse classique
+    // Appel classique avec les outils MCP par défaut
     public String chat(Prompt prompt, String conversationId) {
+        return chat(prompt, conversationId, new Object[0]);
+    }
+
+    // Appel avec des outils supplémentaires propres à la requête
+    public String chat(
+            Prompt prompt,
+            String conversationId,
+            Object... additionalTools) {
+
         return chatClient.prompt(prompt)
                 .advisors(advisorSpec ->
                         advisorSpec.param(
@@ -64,6 +74,7 @@ public class EbankAIAgent {
                                 conversationId
                         )
                 )
+                .tools(additionalTools)
                 .call()
                 .content();
     }
@@ -79,5 +90,8 @@ public class EbankAIAgent {
                 )
                 .stream()
                 .content();
+    }
+    public void clearConversation(String conversationId) {
+        chatMemory.clear(conversationId);
     }
 }
