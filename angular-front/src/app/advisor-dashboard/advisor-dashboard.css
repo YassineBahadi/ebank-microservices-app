@@ -1,0 +1,30 @@
+
+.card {
+  border-radius: 12px;
+}
+
+.table th {
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+.table td {
+  font-size: 0.9rem;
+}
+
+.modal-backdrop-custom {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 550px;
+  border: none;
+}

@@ -1,0 +1,247 @@
+
+<div class="container-fluid py-4">
+
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+      <h2 class="fw-bold">Tableau de bord conseiller</h2>
+      <p class="text-muted mb-0">Gestion des demandes de crédit</p>
+    </div>
+
+    <button class="btn btn-outline-primary"
+            (click)="loadRequests()"
+            [disabled]="isLoading">
+      <i class="bi bi-arrow-clockwise"></i>
+      Actualiser
+    </button>
+  </div>
+
+  @if (errorMessage) {
+    <div class="alert alert-danger">{{ errorMessage }}</div>
+  }
+
+  @if (successMessage) {
+    <div class="alert alert-success">{{ successMessage }}</div>
+  }
+
+  <!-- Filtres -->
+  <div class="card shadow-sm mb-4">
+    <div class="card-body">
+      <h5 class="mb-3">Filtrer par période de soumission</h5>
+
+      <div class="row g-3 align-items-end">
+        <div class="col-md-4">
+          <label for="startDate" class="form-label">Date de début</label>
+          <input id="startDate" type="date"
+                 class="form-control"
+                 [(ngModel)]="startDate"
+                 (ngModelChange)="applyFilter()">
+        </div>
+
+        <div class="col-md-4">
+          <label for="endDate" class="form-label">Date de fin</label>
+          <input id="endDate" type="date"
+                 class="form-control"
+                 [(ngModel)]="endDate"
+                 (ngModelChange)="applyFilter()">
+        </div>
+
+        <div class="col-md-4">
+          <button class="btn btn-secondary w-100"
+                  (click)="startDate = ''; endDate = ''; applyFilter()">
+            Réinitialiser les filtres
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Statistiques -->
+  <div class="row g-3 mb-4">
+
+    <div class="col-md-3">
+      <div class="card shadow-sm border-warning">
+        <div class="card-body">
+          <p class="text-muted mb-1">En attente</p>
+          <h2 class="text-warning">{{ pendingCount }}</h2>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-3">
+      <div class="card shadow-sm border-success">
+        <div class="card-body">
+          <p class="text-muted mb-1">Acceptées</p>
+          <h2 class="text-success">{{ acceptedCount }}</h2>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-3">
+      <div class="card shadow-sm border-danger">
+        <div class="card-body">
+          <p class="text-muted mb-1">Rejetées</p>
+          <h2 class="text-danger">{{ rejectedCount }}</h2>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-3">
+      <div class="card shadow-sm border-primary">
+        <div class="card-body">
+          <p class="text-muted mb-1">Délai moyen de traitement</p>
+          <h2 class="text-primary">
+            @if (averageProcessingTime !== null) {
+              {{ averageProcessingTime | number:'1.1-2' }} h
+            } @else {
+              N/A
+            }
+          </h2>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Liste des demandes -->
+  <div class="card shadow-sm">
+    <div class="card-header bg-dark text-white">
+      <h5 class="mb-0">Toutes les demandes de crédit</h5>
+    </div>
+
+    <div class="card-body">
+
+      @if (isLoading) {
+        <p class="text-center py-4">Chargement des demandes...</p>
+      } @else if (filteredRequests.length === 0) {
+        <div class="alert alert-secondary">
+          Aucune demande trouvée pour cette période.
+        </div>
+      } @else {
+
+        <div class="table-responsive">
+          <table class="table table-hover align-middle">
+
+            <thead>
+            <tr>
+              <th>Référence</th>
+              <th>Montant</th>
+              <th>Durée</th>
+              <th>Statut</th>
+              <th>Soumise le</th>
+              <th>Décision le</th>
+              <th>Motif</th>
+              <th>Actions</th>
+            </tr>
+            </thead>
+
+            <tbody>
+              @for (request of filteredRequests; track request.reference) {
+                <tr>
+                  <td>
+                    <small>{{ request.reference }}</small>
+                  </td>
+
+                  <td>{{ request.amount | number }} MAD</td>
+                  <td>{{ request.duration }} mois</td>
+
+                  <td>
+                    @if (request.status === Status.PENDING) {
+                      <span class="badge bg-warning text-dark">En attente</span>
+                    } @else if (request.status === Status.ACCEPTED) {
+                      <span class="badge bg-success">Acceptée</span>
+                    } @else {
+                      <span class="badge bg-danger">Rejetée</span>
+                    }
+                  </td>
+
+                  <td>{{ request.submittedAt | date:'dd/MM/yyyy HH:mm' }}</td>
+
+                  <td>
+                    {{ request.decisionAt
+                    ? (request.decisionAt | date:'dd/MM/yyyy HH:mm')
+                    : '-' }}
+                  </td>
+
+                  <td>{{ request.decisionReason || '-' }}</td>
+
+                  <td>
+                    @if (request.status === Status.PENDING) {
+                      <button class="btn btn-sm btn-primary"
+                              (click)="openDecision(request)">
+                        Traiter
+                      </button>
+                    } @else {
+                      <span class="text-muted">Traitée</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+
+          </table>
+        </div>
+      }
+
+    </div>
+  </div>
+
+  <!-- Modal de décision -->
+  @if (selectedRequest) {
+    <div class="modal-backdrop-custom">
+      <div class="card modal-card shadow-lg">
+
+        <div class="card-header bg-primary text-white">
+          <h5 class="mb-0">Traiter la demande</h5>
+        </div>
+
+        <div class="card-body">
+
+          <p>
+            Référence :
+            <strong>{{ selectedRequest.reference }}</strong>
+          </p>
+
+          <p>
+            Montant :
+            <strong>{{ selectedRequest.amount | number }} MAD</strong>
+          </p>
+
+          <p>
+            Durée :
+            <strong>{{ selectedRequest.duration }} mois</strong>
+          </p>
+
+          <label for="decisionReason" class="form-label">
+            Motif (obligatoire pour un rejet)
+          </label>
+
+          <textarea id="decisionReason"
+                    class="form-control mb-3"
+                    rows="3"
+                    [(ngModel)]="decisionReason"
+                    placeholder="Saisir le motif de la décision...">
+          </textarea>
+
+          <div class="d-flex justify-content-end gap-2">
+            <button class="btn btn-secondary"
+                    (click)="closeDecision()">
+              Annuler
+            </button>
+
+            <button class="btn btn-danger"
+                    (click)="processDecision(Status.REJECTED)">
+              Rejeter
+            </button>
+
+            <button class="btn btn-success"
+                    (click)="processDecision(Status.ACCEPTED)">
+              Accepter
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  }
+
+</div>

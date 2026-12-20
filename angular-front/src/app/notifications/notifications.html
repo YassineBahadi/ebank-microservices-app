@@ -1,0 +1,85 @@
+<div class="notifications-container">
+
+  <div class="notifications-header">
+    <div>
+      <h2>Mes notifications</h2>
+      <p>Suivez les mises à jour de vos demandes de crédit.</p>
+    </div>
+
+    <button class="refresh-btn" (click)="loadNotifications()">
+      Actualiser
+    </button>
+  </div>
+
+  @if (loading) {
+    <div class="loading">
+      Chargement des notifications...
+    </div>
+  }
+
+  @if (error) {
+    <div class="error-message">
+      {{ error }}
+    </div>
+  }
+
+  @if (!loading && !error && notifications.length === 0) {
+    <div class="empty-state">
+      <h3>Aucune notification</h3>
+      <p>Vous serez informé ici de l'évolution de vos demandes.</p>
+    </div>
+  }
+
+  @if (!loading && !error && notifications.length > 0) {
+    <div class="notification-list">
+
+      @for (notification of notifications; track notification.id) {
+        <div class="notification-card"
+             [class.accepted]="notification.status === 'ACCEPTED'"
+             [class.rejected]="notification.status === 'REJECTED'">
+
+          <div class="notification-icon">
+            @if (notification.status === 'ACCEPTED') {
+              ✓
+            } @else {
+              !
+            }
+          </div>
+
+          <div class="notification-content">
+            <div class="notification-top">
+              <strong>
+                @if (notification.status === 'ACCEPTED') {
+                  Demande acceptée
+                } @else {
+                  Demande rejetée
+                }
+              </strong>
+
+              <span class="notification-date">
+                {{ notification.createdAt }}
+              </span>
+            </div>
+
+            <p>{{ notification.message }}</p>
+
+            <small>Référence : {{ notification.reference }}</small>
+
+            @if (!notification.read) {
+              <button
+                class="mark-read-btn"
+                (click)="markAsRead(notification)">
+                Marquer comme lu
+              </button>
+            } @else {
+              <span class="read-label">Lu</span>
+            }
+          </div>
+
+        </div>
+      }
+
+    </div>
+  }
+
+</div>

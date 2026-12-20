@@ -13,6 +13,16 @@
           <a class="nav-link" routerLink="/accounts">Accounts</a>
         </li>
         <li class="nav-item">
+          <a class="nav-link" routerLink="/credit-requests">Demandes de crédit</a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" routerLink="/notifications">
+            <i class="bi bi-bell"></i>
+            Notifications
+          </a>
+        </li>
+
+        <li class="nav-item">
           <a class="nav-link" routerLink="/bot">Bot</a>
         </li>
         <li class="nav-item dropdown">
@@ -34,6 +44,11 @@
         <input class="form-control me-2" type="search" placeholder="Search" aria-label="Search"/>
         <button class="btn btn-outline-success" type="submit">Search</button>
       </form>
+      <button class="btn btn-outline-danger ms-2"
+              (click)="logout()">
+        <i class="bi bi-box-arrow-right"></i>
+        Déconnexion
+      </button>
     </div>
   </div>
 </nav>

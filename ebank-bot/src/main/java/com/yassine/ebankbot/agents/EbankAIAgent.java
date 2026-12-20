@@ -14,11 +14,13 @@ public class EbankAIAgent {
 
     private final ChatClient chatClient;
     private final ChatMemory chatMemory;
+
     public EbankAIAgent(
             ChatClient.Builder chatClientBuilder,
             ChatMemory chatMemory,
-            ToolCallbackProvider tools, ChatMemory chatMemory1) {
-        this.chatMemory = chatMemory1;
+            ToolCallbackProvider tools) {
+
+        this.chatMemory = chatMemory;
 
         this.chatClient = chatClientBuilder
                 .defaultSystem("""
@@ -46,7 +48,18 @@ public class EbankAIAgent {
                 Après soumission, communiquez la référence générée
                 et le statut de la demande.
 
-                Si vous ne disposez pas des informations nécessaires,
+                IMPORTANT — AUTHENTIFICATION :
+
+                Si l'utilisateur demande une opération liée à son crédit
+                et que les outils de crédit ne sont pas disponibles,
+                expliquez clairement qu'il doit connecter son compte
+                E-Bank avec la commande /login.
+
+                Ne répondez pas JE NE SAIS PAS dans ce cas.
+                Ne prétendez jamais avoir effectué une opération
+                si aucun outil ne l'a réellement exécutée.
+
+                Si vous ne disposez pas des autres informations nécessaires,
                 répondez : JE NE SAIS PAS.
                 """)
                 .defaultAdvisors(
@@ -91,6 +104,8 @@ public class EbankAIAgent {
                 .stream()
                 .content();
     }
+
+    // Effacer l'historique d'une conversation
     public void clearConversation(String conversationId) {
         chatMemory.clear(conversationId);
     }

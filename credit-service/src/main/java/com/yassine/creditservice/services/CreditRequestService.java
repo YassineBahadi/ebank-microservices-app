@@ -4,9 +4,12 @@ import com.yassine.creditservice.clients.CustomerClient;
 import com.yassine.creditservice.dto.CustomerDTO;
 import com.yassine.creditservice.entities.CreditRequest;
 import com.yassine.creditservice.entities.CreditRequestStatus;
+import com.yassine.creditservice.events.CreditRequestDomainEvent;
+import com.yassine.creditservice.events.CreditRequestEvent;
 import com.yassine.creditservice.repositories.CreditRequestRepository;
 import lombok.AllArgsConstructor;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,8 +24,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CreditRequestService {
 
+    private static final String CREATED_TOPIC = "credit-request-created";
+    private static final String DECIDED_TOPIC = "credit-request-decided";
+
     private final CreditRequestRepository creditRequestRepository;
     private final CustomerClient customerClient;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
     @Transactional
     public CreditRequest submitRequest(CreditRequest request, String token) {
@@ -43,7 +50,11 @@ public class CreditRequestService {
         request.setDecisionDate(null);
         request.setDecisionReason(null);
 
-        return creditRequestRepository.save(request);
+        CreditRequest savedRequest = creditRequestRepository.save(request);
+
+        publishEvent(savedRequest, "CREATED", CREATED_TOPIC);
+
+        return savedRequest;
     }
 
     public List<CreditRequest> getAllRequests() {
@@ -93,6 +104,33 @@ public class CreditRequestService {
                 decision == CreditRequestStatus.REJECTED ? reason : null);
         request.setDecisionDate(LocalDateTime.now());
 
-        return creditRequestRepository.save(request);
+        CreditRequest savedRequest = creditRequestRepository.save(request);
+
+        publishEvent(savedRequest, "DECIDED", DECIDED_TOPIC);
+
+        return savedRequest;
+    }
+
+    private void publishEvent(
+            CreditRequest request,
+            String eventType,
+            String topic) {
+
+        CreditRequestEvent event = CreditRequestEvent.builder()
+                .eventId(UUID.randomUUID().toString())
+                .eventType(eventType)
+                .reference(request.getReference())
+                .customerId(request.getCustomerId())
+                .amount(request.getAmount())
+                .duration(request.getDuration())
+                .status(request.getStatus().name())
+                .decisionReason(request.getDecisionReason())
+                .submissionDate(request.getSubmissionDate())
+                .decisionDate(request.getDecisionDate())
+                .build();
+
+        applicationEventPublisher.publishEvent(
+                new CreditRequestDomainEvent(event, topic)
+        );
     }
 }

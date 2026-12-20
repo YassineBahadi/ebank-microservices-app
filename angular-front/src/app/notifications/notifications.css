@@ -1,0 +1,165 @@
+.notifications-container {
+  padding: 30px;
+  max-width: 1100px;
+  margin: auto;
+}
+
+.notifications-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 30px;
+}
+
+.notifications-header h2 {
+  font-size: 26px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.notifications-header p {
+  color: #64748b;
+  margin: 0;
+}
+
+.refresh-btn {
+  background: #2563eb;
+  color: white;
+  border: none;
+  padding: 10px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.refresh-btn:hover {
+  background: #1d4ed8;
+}
+
+.notification-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.notification-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-left: 5px solid #94a3b8;
+  border-radius: 10px;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 4%);
+}
+
+.notification-card.accepted {
+  border-left-color: #16a34a;
+}
+
+.notification-card.rejected {
+  border-left-color: #dc2626;
+}
+
+.notification-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 20px;
+  font-weight: bold;
+  background: #f1f5f9;
+}
+
+.accepted .notification-icon {
+  color: #16a34a;
+  background: #dcfce7;
+}
+
+.rejected .notification-icon {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.notification-content {
+  flex: 1;
+}
+
+.notification-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 8px;
+}
+
+.notification-top strong {
+  font-size: 16px;
+}
+
+.notification-date,
+.notification-content small {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.notification-content p {
+  margin-bottom: 8px;
+  color: #334155;
+}
+
+.loading,
+.empty-state,
+.error-message {
+  padding: 30px;
+  text-align: center;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.error-message {
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+.empty-state p {
+  color: #64748b;
+}
+
+@media (max-width: 600px) {
+  .notifications-container {
+    padding: 16px;
+  }
+
+  .notifications-header,
+  .notification-top {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+
+.mark-read-btn {
+  display: block;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border: 1px solid #2563eb;
+  border-radius: 6px;
+  background: white;
+  color: #2563eb;
+  cursor: pointer;
+}
+
+.mark-read-btn:hover {
+  background: #2563eb;
+  color: white;
+}
+
+.read-label {
+  display: inline-block;
+  margin-top: 12px;
+  color: #16a34a;
+  font-size: 13px;
+  font-weight: 600;
+}
