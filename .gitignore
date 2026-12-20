@@ -36,3 +36,5 @@ build/
 
 ### Mac OS ###
 .DS_Store
+# H2 database files
+data/
