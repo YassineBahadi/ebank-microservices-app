@@ -198,10 +198,9 @@ Exemple de réponse (`201 Created`) :
 | Méthode | Route | Rôle requis |
 |---|---|---|
 | POST | `/credit-requests` | `CLIENT` |
-| GET | `/credit-requests/mine` *(chemin à confirmer dans le contrôleur)* | `CLIENT` |
+| GET | `/credit-requests/me` | `CLIENT` |
 | GET | `/credit-requests` | `ADVISOR` |
-| PUT/POST | `/credit-requests/{id}/decision` *(chemin et méthode à confirmer)* | `ADVISOR` |
-| GET | `/credit-requests/stats` *(chemin à confirmer dans le contrôleur)* | `ADVISOR` |
+| PUT | `/credit-requests/{reference}/decision` | `ADVISOR` |
 
 ### 5.5 Notification Service (8060)
 
