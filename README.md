@@ -209,6 +209,19 @@ Exemple de réponse (`201 Created`) :
 - Enregistre une **notification** consultable par le client dans Angular.
 - **Idempotence** : chaque événement a un `eventId` unique ; un événement reçu plusieurs fois ne crée qu'**une seule** notification (vérification `event_id` avant insertion).
 
+#### Extension — Journal d'audit Kafka
+
+Le Notification Service héberge également un consommateur d'audit indépendant du consommateur de notifications :
+
+- Groupe Kafka : `credit-audit-service-group` (distinct de `notification-service-group`).
+- Topics consommés : `credit-request-created` et `credit-request-decided`.
+- Chaque événement est enregistré dans la table H2 `audit_events`, avec sa référence, son `eventId`, son type, son statut et les informations de la demande/décision.
+- **Idempotence** : `eventId` est unique ; un rejeu du même événement ne crée pas une deuxième entrée d'audit.
+- Consultation réservée au rôle `ADVISOR` : `GET http://localhost:8060/audit/{reference}`.
+- Un utilisateur `CLIENT` reçoit `403 Forbidden` sur cette API.
+
+Le consommateur d'audit possède son propre groupe Kafka : il peut donc lire les événements indépendamment du consommateur qui crée les notifications client.
+
 ### 5.6 eBank Bot (8058)
 
 - Reçoit les questions en langage naturel (REST, Discord, Telegram).
@@ -232,8 +245,8 @@ Credit MCP   : endpoint MCP du Credit Service (vérifier l'URL configurée dans 
 
 | Topic | Publié par | Moment | Clé Kafka | Consommé par |
 |---|---|---|---|---|
-| `credit-request-created` | Credit Service | Après enregistrement d'une demande (Angular ou Telegram) | référence | *(audit / dashboard selon extension)* |
-| `credit-request-decided` | Credit Service | Après la décision du conseiller | référence | Notification Service |
+| `credit-request-created` | Credit Service | Après enregistrement d'une demande (Angular ou Telegram) | référence | Journal d'audit (`credit-audit-service-group`) |
+| `credit-request-decided` | Credit Service | Après la décision du conseiller | référence | Notification Service + journal d'audit (`credit-audit-service-group`) |
 
 Exemple de message `CREATED` observé avec `kafka-console-consumer` :
 
@@ -314,6 +327,9 @@ Le `group-id` permet à Kafka de conserver les offsets du consommateur. Au redé
 
 > Le producteur du Credit Service utilise la référence comme clé Kafka et publie les événements après validation de la transaction en base. Pour les détails de sérialisation, consulter la configuration Kafka du module `credit-service`.
 
+Le consommateur d'audit utilise le groupe `credit-audit-service-group`, défini directement sur son `@KafkaListener`. Il écoute les deux topics (`credit-request-created` et `credit-request-decided`) indépendamment du groupe `notification-service-group`. Lors de sa première exécution, en l'absence d'offset validé, `auto-offset-reset=earliest` lui permet de relire les événements disponibles.
+
+
 ### 6.4 Preuves
 
 ![Dépôt Angular — référence et statut PENDING](images/test_kafka1.png)
@@ -323,6 +339,22 @@ Le `group-id` permet à Kafka de conserver les offsets du consommateur. Au redé
 ![Message lu dans le topic avec kafka-console-consumer](images/test_kafka3.png)
 
 ![Log « Événement publié dans credit-request-decided » après la décision](images/test_notification3.png)
+
+### 6.5 Extension — Journal d'audit : preuves
+
+Consultation de l'historique d'une demande par un conseiller (`ADVISOR`) :
+
+![Historique détaillé d'une demande de crédit](<images/gettingDetailsOfARequest.png>)
+
+Authentification conseiller et accès autorisé au journal :
+
+![Authentification du conseiller pour consulter le journal d'audit](<images/journale TestingAdviorAuthentication.png>)
+
+Contrôle d'accès : un client ne peut pas consulter le journal d'audit (`403 Forbidden`) :
+
+![Accès au détail d'une demande interdit au client](<images/gettingDetailsOfARequestlsForbiddenForClient.png>)
+
+![Authentification client et refus d'accès au journal d'audit](<images/journaleTestingClientAuthentication.png>)
 
 ---
 
@@ -574,5 +606,3 @@ Rejouer le même événement (même `eventId`) : le service détecte le doublon 
 ![Détection du doublon](images/detectionDeDoublant.png)
 
 ---
-
-
