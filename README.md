@@ -348,11 +348,11 @@ Consultation de l'historique d'une demande par un conseiller (`ADVISOR`) :
 
 Authentification conseiller et accès autorisé au journal :
 
-![Authentification du conseiller pour consulter le journal d'audit](<images/journale TestingAdviorAuthentication.png>)
+![Authentification du conseiller pour consulter le journal d'audit](<images/journaleTestingAdviorAuthentication.png>)
 
 Contrôle d'accès : un client ne peut pas consulter le journal d'audit (`403 Forbidden`) :
 
-![Accès au détail d'une demande interdit au client](<images/gettingDetailsOfARequestlsForbiddenForClient.png>)
+![Accès au détail d'une demande interdit au client](<images/gettingDetailsOfARequestIsForbiddenForClient.png.png>)
 
 ![Authentification client et refus d'accès au journal d'audit](<images/journaleTestingClientAuthentication.png>)
 
